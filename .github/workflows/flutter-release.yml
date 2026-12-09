@@ -1,0 +1,77 @@
+name: Build automatico (APK + IPA)
+
+# Automatico de verdad: cada push a main o master construye y publica el build solo.
+# No hay que crear tags, abrir releases a mano ni tocar este archivo.
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write                # para publicar la release
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nombre de la app (desde pubspec.yaml)
+        id: meta
+        run: |
+          NAME="$(awk '/^name:/' pubspec.yaml | head -1 | sed 's/^name:[[:space:]]*//' | tr -d '"\r')"
+          [ -n "$NAME" ] || NAME="${{ github.event.repository.name }}"
+          echo "app=$NAME" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "3.24.0", cache: true }
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - name: Renombrar APK
+        env: { APP_NAME: "${{ steps.meta.outputs.app }}" }
+        run: |
+          mkdir -p out && cp build/app/outputs/flutter-apk/app-release.apk "out/$APP_NAME.apk"
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: "out/*.apk", if-no-files-found: error }
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nombre de la app (desde pubspec.yaml)
+        id: meta
+        run: |
+          NAME="$(awk '/^name:/' pubspec.yaml | head -1 | sed 's/^name:[[:space:]]*//' | tr -d '"\r')"
+          [ -n "$NAME" ] || NAME="${{ github.event.repository.name }}"
+          echo "app=$NAME" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: "3.24.0", cache: true }
+      - run: flutter pub get
+      - run: cd ios && pod install --repo-update || true
+      # --no-codesign = IPA sin certificado de Apple (se instala con AltStore/Sideloadly).
+      - run: flutter build ipa --release --no-codesign
+      - name: Renombrar IPA
+        env: { APP_NAME: "${{ steps.meta.outputs.app }}" }
+        run: |
+          mkdir -p out && find build/ios/ipa -name "*.ipa" -exec cp {} "out/$APP_NAME-unsigned.ipa" \;
+      - uses: actions/upload-artifact@v4
+        with: { name: ipa, path: "out/*.ipa", if-no-files-found: error }
+
+  publish:
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: out }
+      - uses: actions/download-artifact@v4
+        with: { name: ipa, path: out }
+      # Release rotatoria de tag fijo "build": se borra la anterior y se publica la nueva en cada push.
+      - name: Publicar build automatico
+        env:
+          GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        run: |
+          BRANCH="$(echo "$GITHUB_REF" | sed 's|^refs/heads/||')"
+          SHORT="${GITHUB_SHA::7}"
+          gh release delete build --cleanup-tag --yes >/dev/null 2>&1 || true
+          gh release create build --target "$BRANCH" --title "Build automatico $SHORT"
+            --notes "APK + IPA sin firmar, generados automaticamente en el push a main (${{ github.sha }})"
+          gh release upload build out/* --clobber
+
