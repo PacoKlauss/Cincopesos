@@ -34,7 +34,7 @@ jobs:
           APP_NAME: "${{ steps.meta.outputs.app }}"
         run: |
           mkdir -p out
-          cp build/app/outputs/flutter-apk/app-release.apk "out/$APP_NAME.apk"
+          cp "build/app/outputs/flutter-apk/app-release.apk" "out/$APP_NAME.apk"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -64,8 +64,51 @@ jobs:
       - run: flutter build ios --release --no-codesign
 
       - name: Empaquetar IPA sin firma
+        shell: bash
         env:
           APP_NAME: "${{ steps.meta.outputs.app }}"
         run: |
+          set -e
           mkdir -p Payload out
-          cp -r build/ios](#)
+          cp -R "build/ios/iphoneos/Runner.app" "Payload/"
+          zip -r "out/${APP_NAME}-unsigned.ipa" Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipa
+          path: "out/*.ipa"
+          if-no-files-found: error
+
+  publish:
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: out
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ipa
+          path: out
+
+      - name: Publicar build automatico
+        env:
+          GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        run: |
+          BRANCH="${GITHUB_REF#refs/heads/}"
+          SHORT="${GITHUB_SHA::7}"
+
+          gh release delete build --cleanup-tag --yes >/dev/null 2>&1 || true
+
+          gh release create build \
+            --target "$BRANCH" \
+            --title "Build automatico $SHORT" \
+            --notes "APK + IPA sin firmar, generados automáticamente en el push a main (${{ github.sha }})"
+
+          gh release upload build out/* --clobber
