@@ -43,7 +43,7 @@ jobs:
           [ -n "$NAME" ] || NAME="${{ github.event.repository.name }}"
           echo "app=$NAME" >> "$GITHUB_OUTPUT"
       - uses: subosito/flutter-action@v2
-        with: { flutter-version: "3.24.0", cache: true }
+        with: { flutter-version: "3.50.2", cache: true }
       - run: flutter pub get
       - run: cd ios && pod install --repo-update || true
       # --no-codesign = IPA sin certificado de Apple (se instala con AltStore/Sideloadly).
@@ -71,7 +71,6 @@ jobs:
           BRANCH="$(echo "$GITHUB_REF" | sed 's|^refs/heads/||')"
           SHORT="${GITHUB_SHA::7}"
           gh release delete build --cleanup-tag --yes >/dev/null 2>&1 || true
-          gh release create build --target "$BRANCH" --title "Build automatico $SHORT"
+          gh release create build --target "$BRANCH" --title "Build automatico $SHORT" \
             --notes "APK + IPA sin firmar, generados automaticamente en el push a main (${{ github.sha }})"
           gh release upload build out/* --clobber
-
