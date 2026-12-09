@@ -22,7 +22,7 @@ jobs:
           [ -n "$NAME" ] || NAME="${{ github.event.repository.name }}"
           echo "app=$NAME" >> "$GITHUB_OUTPUT"
       - uses: subosito/flutter-action@v2
-        with: { flutter-version: "3.13.0", cache: true }
+        with: { flutter-version: "3.50.2", cache: true }
       - run: flutter pub get
       - run: flutter build apk --release
       - name: Renombrar APK
